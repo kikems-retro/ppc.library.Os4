@@ -1,17 +1,17 @@
 /*
- * ppcmisc.c - funciones del kernel PowerUP sin estado de tareas:
- *   listas de exec, etiquetas, semáforos, formato (RawDoFmt/printf),
- *   aritmética de 64 bits, cadenas, temporizadores y listas de puertos.
+ * ppcmisc.c - PowerUP kernel functions without task state:
+ *   exec lists, tags, semaphores, formatting (RawDoFmt/printf),
+ *   64-bit arithmetic, strings, timers and port lists.
  *
- * Todo esto se llama desde código PPC (convención SysV), así que basta con
- * escribirlo en C normal.
+ * All of this is called from PPC code (SysV convention), so plain C
+ * is enough.
  */
 #include <stdarg.h>
 #include <string.h>
 #include "ppcapi.h"
 
 /* ------------------------------------------------------------------ */
-/* listas de exec (mismo formato de memoria que exec/lists.h) */
+/* exec lists (same memory layout as exec/lists.h) */
 
 struct pu_node {
     struct pu_node *succ, *pred;
@@ -35,7 +35,7 @@ void pu_Insert(struct pu_list *l, struct pu_node *n, struct pu_node *pred)
 {
     struct pu_node *succ;
     if (!pred) pred = (struct pu_node *)&l->head;
-    else if (!pred->succ) pred = l->tailpred;      /* pred es la cola */
+    else if (!pred->succ) pred = l->tailpred;      /* pred is the tail */
     succ = pred->succ;
     n->succ = succ;
     n->pred = pred;
@@ -86,7 +86,7 @@ void pu_Enqueue(struct pu_list *l, struct pu_node *n)
     struct pu_node *s;
     for (s = l->head; s->succ; s = s->succ)
         if (s->pri < n->pri) break;
-    /* insertar delante de s */
+    /* insert before s */
     n->succ = s;
     n->pred = s->pred;
     s->pred->succ = n;
@@ -96,13 +96,13 @@ void pu_Enqueue(struct pu_list *l, struct pu_node *n)
 struct pu_node *pu_FindName(struct pu_list *l, const char *name)
 {
     struct pu_node *n;
-    /* Como exec: l puede ser también un nodo (seguir buscando desde él) */
+    /* As in exec: l can also be a node (keep searching from it) */
     for (n = l->head; n && n->succ; n = n->succ)
         if (n->name && !strcmp(n->name, name)) return n;
     return NULL;
 }
 
-/* Versiones *Sync: con un cerrojo global (PowerUP usa uno por lista) */
+/* *Sync versions: with one global lock (PowerUP uses one per list) */
 static os_sync *g_listlock;
 int pu_misc_init(void)
 {
@@ -126,7 +126,7 @@ void pu_EnqueueSync(struct pu_list *l, struct pu_node *n) { LL; pu_Enqueue(l, n)
 struct pu_node *pu_FindNameSync(struct pu_list *l, const char *s) { struct pu_node *n; LL; n = pu_FindName(l, s); LU; return n; }
 
 /* ------------------------------------------------------------------ */
-/* etiquetas (API de utility.library) */
+/* tags (utility.library API) */
 
 struct pu_tagitem *pu_NextTagItem(struct pu_tagitem **tp)
 {
@@ -144,7 +144,7 @@ u32 pu_GetTagData(u32 tag, u32 def, struct pu_tagitem *tags)
 }
 
 /* ------------------------------------------------------------------ */
-/* semáforos (exclusivos recursivos y compartidos) */
+/* semaphores (recursive exclusive and shared) */
 
 #define MAGIC_SEMA 0x50555345   /* "PUSE" */
 #define PPCSEMAPHORETAG_NAME   (PU_TAG_USER + 0x25000)
@@ -159,8 +159,8 @@ struct pu_sema {
     struct pu_sema *next;
     os_sync *s;
     os_task owner;
-    s32 nest;          /* veces cogido en exclusiva por owner */
-    s32 shared;        /* veces cogido compartido */
+    s32 nest;          /* times obtained exclusively by owner */
+    s32 shared;        /* times obtained shared */
     char *name;
 };
 static struct pu_sema *g_semas;
@@ -217,7 +217,7 @@ static int sema_try(struct pu_sema *s, int shared)
     os_task me = os_self();
     if (shared) {
         if (s->nest && s->owner != me) return 0;
-        if (s->nest) s->nest++;       /* el dueño exclusivo puede anidar compartido */
+        if (s->nest) s->nest++;       /* the exclusive owner can nest shared */
         else s->shared++;
         return 1;
     }
@@ -282,8 +282,8 @@ void *pu_ObtainSemaphoreByName(const char *name)
     return s;
 }
 
-/* Devuelve el semáforo si lo consigue; si existe pero está ocupado, NULL y
- * *result = PPCSEMAPHOREERROR_OBTAINED (4); si no existe, NOTFOUND. */
+/* Returns the semaphore if obtained; if it exists but is busy, NULL and
+ * *result = PPCSEMAPHOREERROR_OBTAINED (4); if it does not exist, NOTFOUND. */
 void *pu_AttemptSemaphoreByName(const char *name, u32 *result)
 {
     struct pu_sema *s = sema_byname(name);
@@ -294,12 +294,12 @@ void *pu_AttemptSemaphoreByName(const char *name, u32 *result)
 }
 
 /* ------------------------------------------------------------------ */
-/* formato */
+/* formatting */
 
 typedef void (*putfn)(char c, void *ctx);
 
 struct argsrc {
-    int words;          /* 1 = flujo RawDoFmt (WORD por defecto), 0 = varargs */
+    int words;          /* 1 = RawDoFmt stream (WORD by default), 0 = varargs */
     u8 *stream;
     va_list *ap;
 };
@@ -371,7 +371,7 @@ static void format(putfn put, void *ctx, const char *f, struct argsrc *a)
             s = (const char *)(size_t)arg_get(a, 1);
             if (!s) s = "";
             break;
-        case 'b': {   /* BSTR: BPTR a un byte de longitud + texto */
+        case 'b': {   /* BSTR: BPTR to a length byte + text */
             u32 bp = arg_get(a, 1);
             if (!bp) s = "";
             else {
@@ -398,8 +398,8 @@ static void format(putfn put, void *ctx, const char *f, struct argsrc *a)
     }
 }
 
-/* RawDoFmt: PutChProc 0 = al buffer de PutChData, 1 = al puerto serie
- * (registro de depuración), otro = función PPC proc(c, data) */
+/* RawDoFmt: PutChProc 0 = to the PutChData buffer, 1 = to the serial
+ * port (debug log), other = PPC function proc(c, data) */
 struct rdf_ctx { void (*proc)(u32, void *); char *buf; void *data; int mode; };
 
 static void rdf_put(char c, void *v)
@@ -428,7 +428,7 @@ void *pu_RawDoFmt(const char *fmt, void *data, void (*proc)(u32, void *), void *
     return a.stream;
 }
 
-/* printf y compañía: los argumentos llegan como varargs de SysV (32 bits) */
+/* printf and friends: arguments arrive as SysV varargs (32 bits) */
 struct str_ctx { char *p; u32 n; };
 static void str_put(char c, void *v) { struct str_ctx *x = v; *x->p++ = c; x->n++; }
 
@@ -456,7 +456,7 @@ int pu_sprintf(char *buf, const char *fmt, ...)
     return n;
 }
 
-/* A un fichero: por trozos de 256 bytes */
+/* To a file: in 256-byte chunks */
 struct fh_ctx { void *fh; char b[256]; u32 n, total; int kprint; };
 static void fh_flush(struct fh_ctx *x)
 {
@@ -499,7 +499,7 @@ void pu_kprintf(const char *fmt, ...)
 { va_list ap; va_start(ap, fmt); vout(NULL, 1, fmt, ap); va_end(ap); }
 
 /* ------------------------------------------------------------------ */
-/* cadenas exportadas por el kernel */
+/* strings exported by the kernel */
 
 char *pu_strcpy(char *d, const char *s) { return strcpy(d, s); }
 int   pu_strcmp(const char *a, const char *b) { return strcmp(a, b); }
@@ -507,8 +507,8 @@ int   pu_strlen(const char *s) { return (int)strlen(s); }
 void *pu_memcpy(void *d, const void *s, u32 n) { return memmove(d, s, n); }
 
 /* ------------------------------------------------------------------ */
-/* 64 bits: PPCxxx64(a, b) devuelve el resultado; PPCxxx64p(&a, &b) lo
- * deja en a. Los __xxxdi3 son los de libgcc antiguo (egcs). */
+/* 64 bits: PPCxxx64(a, b) returns the result; PPCxxx64p(&a, &b)
+ * stores it in a. The __xxxdi3 ones are from old libgcc (egcs). */
 
 s64 pu_Add64(s64 a, s64 b) { return a + b; }
 s64 pu_Sub64(s64 a, s64 b) { return a - b; }
@@ -551,7 +551,7 @@ void pu_Mods64p(s64 *a, s64 *b) { *a = pu_Mods64(*a, *b); }
 s32  pu_Cmp64p(s64 *a, s64 *b)  { return pu_Cmp64(*a, *b); }
 void pu_DivRem64p(u64 *a, u64 *b, u64 *rem) { *a = pu_DivRem64(*a, *b, rem); }
 
-/* libgcc antiguo */
+/* old libgcc */
 s64 pu_adddi3(s64 a, s64 b) { return a + b; }
 s64 pu_subdi3(s64 a, s64 b) { return a - b; }
 s64 pu_negdi2(s64 a)        { return -a; }
@@ -578,7 +578,7 @@ float  pu_floatdisf(s64 a)   { return (float)a; }
 double pu_floatunsdidf(u64 a){ return (double)a; }
 
 /* ------------------------------------------------------------------ */
-/* temporizadores */
+/* timers */
 
 #define PPCTIMERTAG_Dummy        (PU_TAG_USER + 0x24000)
 #define PPCTIMERTAG_ERROR        (PPCTIMERTAG_Dummy + 0x0)
@@ -602,12 +602,12 @@ double pu_floatunsdidf(u64 a){ return (double)a; }
 struct pu_timer {
     u32 magic;
     int is50hz;
-    u32 ticks50;          /* 50HZ: ticks de 1/50 s */
+    u32 ticks50;          /* 50HZ: ticks of 1/50 s */
     u32 sigmask;
     int autoremove;
     os_task task;
-    u64 start, stop;      /* CPU: en microsegundos */
-    volatile int running; /* 50HZ: trabajo en marcha */
+    u64 start, stop;      /* CPU: in microseconds */
+    volatile int running; /* 50HZ: job running */
     os_sync *s;
 };
 
@@ -630,18 +630,18 @@ void *pu_CreateTimerObject(struct pu_tagitem *tags)
     return t;
 }
 
-/* Trabajo de 50 Hz: un hilo que manda la señal cada N ticks */
+/* 50 Hz job: a thread that sends the signal every N ticks */
 static void timer_job(void *arg)
 {
     struct pu_timer *t = arg;
     os_sync_lock(t->s);
     while (t->running) {
-        if (os_sync_wait_ms(t->s, t->ticks50 * 20)) continue;   /* aviso: parar */
+        if (os_sync_wait_ms(t->s, t->ticks50 * 20)) continue;   /* notify: stop */
         if (!t->running) break;
         os_signal(t->task, t->sigmask);
         if (t->autoremove) t->running = 0;
     }
-    t->running = -1;                 /* hilo terminado */
+    t->running = -1;                 /* thread finished */
     os_sync_wake(t->s);
     os_sync_unlock(t->s);
 }
@@ -712,7 +712,7 @@ void pu_GetTimerObject(void *timer, u32 cmd, u64 *val)
 }
 
 /* ------------------------------------------------------------------ */
-/* listas de puertos (PPCCreatePortList y compañía) */
+/* port lists (PPCCreatePortList and friends) */
 
 #define MAGIC_PLIST 0x5055504c   /* "PUPL" */
 #define PPCPORTLISTTAG_EXTENDEDSIGNALS (PU_TAG_USER + 0x26000)
@@ -721,7 +721,7 @@ void pu_GetTimerObject(void *timer, u32 cmd, u64 *val)
 
 struct pu_portlist {
     u32 magic;
-    struct pu_portlist *live;  /* cadena de listas vivas (pu_is_portlist) */
+    struct pu_portlist *live;  /* chain of live lists (pu_is_portlist) */
     os_sync *s;
     u32 extsigs, recvd;
     u32 n;
@@ -735,9 +735,9 @@ void pu_portlist_notify(struct pu_portlist *pl)
     os_sync_unlock(pl->s);
 }
 
-/* Listas vivas: PPCWaitPortList llega en a0 (pragmas SAS, ppclibemu) o en
- * a1 (.fd e inlines gcc); el vector 68k mira cuál de los dos es una lista
- * sin leer memoria de un puntero cualquiera. */
+/* Live lists: PPCWaitPortList comes in a0 (SAS pragmas, ppclibemu) or in
+ * a1 (.fd and gcc inlines); the 68k vector checks which of the two is a
+ * list without reading memory through an arbitrary pointer. */
 static struct pu_portlist *g_plists;
 
 int pu_is_portlist(void *p)
@@ -818,8 +818,8 @@ void pu_RemPortList(void *plist, void *port)
     os_sync_unlock(pl->s);
 }
 
-/* Devuelve el primer puerto con mensajes, o NULL si ha llegado una de las
- * señales extendidas (que se pueden leer con RECEIVEDSIGNALS). */
+/* Returns the first port with messages, or NULL if one of the extended
+ * signals arrived (they can be read with RECEIVEDSIGNALS). */
 void *pu_WaitPortList(void *plist)
 {
     struct pu_portlist *pl = plist;
@@ -841,7 +841,7 @@ void *pu_WaitPortList(void *plist)
                 os_sync_unlock(pl->s);
                 return NULL;
             }
-            os_sync_wait_ms(pl->s, 10);      /* las señales no despiertan al cerrojo */
+            os_sync_wait_ms(pl->s, 10);      /* signals do not wake the lock */
         } else
             os_sync_wait(pl->s);
     }
@@ -869,9 +869,9 @@ void pu_Asl64p(s64 *a, u32 n) { *a = pu_Lsl64(*a, n); }
 u32  pu_nop(void)             { return 0; }
 
 /* ------------------------------------------------------------------ */
-/* BOOPSI: el despachador de la clase es un gancho (struct Hook al
- * principio de struct IClass); la clase del objeto está en obj[-1] y la
- * superclase en IClass+24 (cl_Super). */
+/* BOOPSI: the class dispatcher is a hook (struct Hook at the start
+ * of struct IClass); the object's class is at obj[-1] and the
+ * superclass at IClass+24 (cl_Super). */
 
 u32 pu_DoMethodA(void *obj, void *msg)
 {
@@ -896,12 +896,12 @@ u32 pu_DoSuperMethodA(void *cl, void *obj, void *msg)
 }
 
 /* ------------------------------------------------------------------ */
-/* librerías ELF compartidas de PowerUP: pendiente (fase 2) */
+/* PowerUP shared ELF libraries: pending (phase 2) */
 
 void *pu_OpenLibrary(void *name, void *tags)
 {
     (void)tags;
-    os_debug("pup: PPCOpenLibrary(%s) sin implementar\n", name ? (char *)name : "(null)");
+    os_debug("pup: PPCOpenLibrary(%s) not implemented\n", name ? (char *)name : "(null)");
     return NULL;
 }
 void  pu_CloseLibrary(void *lib) { (void)lib; }

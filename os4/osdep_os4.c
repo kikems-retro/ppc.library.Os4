@@ -1,5 +1,5 @@
 /*
- * osdep_os4.c - capa de sistema del núcleo para AmigaOS 4 (nativo PPC)
+ * osdep_os4.c - core system layer for AmigaOS 4 (native PPC)
  */
 #include <exec/exec.h>
 #include <exec/emulation.h>
@@ -22,11 +22,11 @@ extern struct TimerIFace   *ITimer;
 int pup_debug = 0;
 u32 t3dppc_flags = 0;
 
-/* ---------------- memoria ---------------- */
+/* ---------------- memory ---------------- */
 
 void *os_alloc(u32 size, u32 flags)
 {
-    return IExec->AllocMem(size, flags);          /* respeta los flags 68k */
+    return IExec->AllocMem(size, flags);          /* honours the 68k flags */
 }
 void os_free(void *mem, u32 size) { IExec->FreeMem(mem, size); }
 
@@ -56,7 +56,7 @@ void  os_pool_delete(void *pool) { IExec->DeletePool(pool); }
 void *os_pool_alloc(void *pool, u32 size) { return IExec->AllocPooled(pool, size); }
 void  os_pool_free(void *pool, void *mem, u32 size) { IExec->FreePooled(pool, mem, size); }
 
-/* ---------------- ficheros ---------------- */
+/* ---------------- files ---------------- */
 
 static void *read_rest(BPTR fh, u32 *len)
 {
@@ -85,9 +85,9 @@ void *os_readfile(const char *name, u32 *len)
 
 void *os_readfh(void *fh, u32 *len) { return read_rest((BPTR)fh, len); }
 
-/* ---------------- sincronización ----------------
- * Un mutex de exec y una lista de tareas esperando, cada una con su señal.
- * Se avisa con el mutex cogido, así que no se pierden avisos. */
+/* ---------------- synchronisation ----------------
+ * An exec mutex and a list of waiting tasks, each with its own signal.
+ * Notifies are sent with the mutex held, so none are lost. */
 
 struct waiter { struct MinNode node; struct Task *task; uint32 sigmask; };
 
@@ -116,14 +116,14 @@ void os_sync_free(os_sync *s)
 void os_sync_lock(os_sync *s)   { IExec->MutexObtain(s->mutex); }
 void os_sync_unlock(os_sync *s) { IExec->MutexRelease(s->mutex); }
 
-/* ms = 0: sin límite. Devuelve 1 si hubo aviso. */
+/* ms = 0: no limit. Returns 1 if notified. */
 static int sync_wait(os_sync *s, u32 ms)
 {
     struct waiter w;
     int8 bit = IExec->AllocSignal(-1);
     int woken = 0;
     if (bit < 0) {
-        /* sin señales libres: espera activa suave */
+        /* no free signals: gentle busy wait */
         IExec->MutexRelease(s->mutex);
         IDOS->Delay(1);
         IExec->MutexObtain(s->mutex);
@@ -138,7 +138,7 @@ static int sync_wait(os_sync *s, u32 ms)
         IExec->Wait(w.sigmask);
         woken = 1;
     } else {
-        /* con límite: en pasos de 1/50 s */
+        /* with a limit: in steps of 1/50 s */
         u32 left = (ms + 19) / 20;
         while (left--) {
             if (IExec->SetSignal(0, 0) & w.sigmask) { woken = 1; break; }
@@ -165,7 +165,7 @@ void os_sync_wake(os_sync *s)
         IExec->Signal(w->task, w->sigmask);
 }
 
-/* ---------------- tareas ---------------- */
+/* ---------------- tasks ---------------- */
 
 os_task os_self(void) { return IExec->FindTask(NULL); }
 
@@ -181,7 +181,7 @@ static int32 thr_entry(STRPTR args, int32 arglen, struct ExecBase *sysbase)
     if (t3dppc_flags & 4) {
         struct Task *me = IExec->FindTask(NULL);
         u8 *lo = (u8 *)me->tc_SPLower;
-        u8 *sp = (u8 *)&me;           /* aproximación del puntero de pila */
+        u8 *sp = (u8 *)&me;           /* approximation of the stack pointer */
         if (sp - 1024 > lo) {
             u8 *q;
             for (q = lo; q < sp - 1024; q++) *q = 0;
@@ -194,8 +194,8 @@ static int32 thr_entry(STRPTR args, int32 arglen, struct ExecBase *sysbase)
     return 0;
 }
 
-/* La tarea nueva hereda la entrada/salida y el directorio actual de quien
- * la crea (como ppclibemu), salvo que se le den otros. */
+/* The new task inherits the input/output and current directory of its
+ * creator (as in ppclibemu), unless others are given. */
 os_task os_thread_start(const struct os_thread_opts *o, void (*fn)(void *), void *arg)
 {
     struct thr *t = IExec->AllocVecTags(sizeof(*t), AVT_Type, MEMF_SHARED, TAG_END);
@@ -249,7 +249,7 @@ u64 os_micros(void)
     return (u64)tv.Seconds * 1000000ULL + tv.Microseconds;
 }
 
-/* ---------------- señales ---------------- */
+/* ---------------- signals ---------------- */
 
 void os_signal(os_task t, u32 sigs) { if (t) IExec->Signal((struct Task *)t, sigs); }
 u32  os_wait(u32 sigs)               { return IExec->Wait(sigs); }
@@ -258,7 +258,7 @@ s32  os_allocsignal(s32 n)           { return IExec->AllocSignal(n); }
 void os_freesignal(s32 n)            { if (n >= 0) IExec->FreeSignal(n); }
 u32  os_sigalloc_mask(void)          { return IExec->FindTask(NULL)->tc_SigAlloc; }
 
-/* ---------------- cachés ---------------- */
+/* ---------------- caches ---------------- */
 
 void os_cache_flush(void *addr, u32 len)
 {
@@ -271,8 +271,8 @@ void os_cache_invalid(void *addr, u32 len)
 }
 
 /* ---------------- 68k ----------------
- * regs = d0..d7, a0..a6. Se ejecuta el código 68k con el emulador; si es
- * una librería nativa, su trampa vuelve a PPC. */
+ * regs = d0..d7, a0..a6. The 68k code runs in the emulator; if it is a
+ * native library, its trap goes back to PPC. */
 static u32 emulate(void *pc, u32 *regs)
 {
     return IExec->EmulateTags(pc,
@@ -318,7 +318,7 @@ s32   os_write(void *fh, const void *buf, s32 len)
     IExec->DebugPrintF("%.*s", (int)len, (const char *)buf);
     return len;
 }
-/* Seek de DOS: devuelve la posición anterior, o -1 */
+/* DOS Seek: returns the previous position, or -1 */
 s32   os_seek(void *fh, s32 pos, s32 mode)
 {
     int64 old = IDOS->GetFilePosition((BPTR)fh);

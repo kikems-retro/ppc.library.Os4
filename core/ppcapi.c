@@ -1,13 +1,13 @@
 /*
- * ppcapi.c - núcleo de la API PowerUP (ppc.library): memoria, puertos,
- *            mensajes, tareas, señales, objetos y E/S
+ * ppcapi.c - core of the PowerUP API (ppc.library): memory, ports,
+ *            messages, tasks, signals, objects and I/O
  *
- * PowerUP: los puertos no pertenecen a ninguna tarea (cualquiera puede
- * esperar en ellos) y los mensajes llevan data/length/id. Aquí un puerto es
- * una cola protegida por un cerrojo con espera/aviso (os_sync).
+ * PowerUP: ports do not belong to any task (anyone can wait on them) and
+ * messages carry data/length/id. Here a port is a queue protected by a
+ * lock with wait/notify (os_sync).
  *
- * Una tarea PPC es una tarea del sistema (en OS4, un proceso). Sus señales
- * PowerUP son las señales del sistema de esa tarea.
+ * A PPC task is a system task (on OS4, a process). Its PowerUP signals
+ * are the system signals of that task.
  */
 #include <string.h>
 #include "ppcapi.h"
@@ -18,18 +18,18 @@
 
 struct pu_msg;
 
-/* Todas las colas de puertos van con un único cerrojo global (g_ports_sync)
- * que nunca se libera: así borrar un puerto no puede pillar a otra tarea a
- * medias dentro de su cerrojo (en una tarjeta PowerUP el 68k y el PPC eran
- * dos procesadores; aquí comparten CPU y los "while (!PPCDeletePort(p));"
- * de los programas se cruzan con el otro lado). */
+/* All port queues use one global lock (g_ports_sync) that is never
+ * freed: this way deleting a port cannot catch another task halfway
+ * inside its lock (on a PowerUP card the 68k and the PPC were two
+ * processors; here they share the CPU and the programs'
+ * "while (!PPCDeletePort(p));" loops cross with the other side). */
 struct pu_port {
     u32 magic;
     struct pu_msg *head, *tail;
-    struct pu_port *next;      /* lista de puertos con nombre */
+    struct pu_port *next;      /* list of named ports */
     char *name;
     u32 users;                 /* PPCObtainPort */
-    struct pu_portlist *plist; /* lista de puertos que lo vigila (o NULL) */
+    struct pu_portlist *plist; /* port list watching it (or NULL) */
 };
 
 struct pu_msg {
@@ -39,8 +39,8 @@ struct pu_msg {
     void *data;
     u32 length;
     u32 id;
-    u32 type;              /* 0 = libre, 1 = enviado, 2 = contestado */
-    struct pu_port *in;    /* cola en la que está (o NULL) */
+    u32 type;              /* 0 = free, 1 = sent, 2 = replied */
+    struct pu_port *in;    /* queue it is in (or NULL) */
 };
 #define MSGTYPE_FREE  0
 #define MSGTYPE_SENT  1
@@ -48,7 +48,7 @@ struct pu_msg {
 
 struct pu_task {
     u32 magic;
-    struct pu_task *next;      /* lista global de tareas */
+    struct pu_task *next;      /* global task list */
     char name[64];
     struct elf_object *obj;
     void *entry;
@@ -65,17 +65,17 @@ struct pu_task {
     void *input, *output, *error;
     os_task ostask;
     u32 result;
-    int sync;                  /* síncrona (WAITFINISH / RunObject) */
-    int deleting;              /* PPCDeleteTask la está esperando */
-    int autofree;              /* terminó y se libera sola */
+    int sync;                  /* synchronous (WAITFINISH / RunObject) */
+    int deleting;              /* PPCDeleteTask is waiting for it */
+    int autofree;              /* finished and frees itself */
     volatile u32 finished;
-    void *jmpbuf[8];           /* para PPCFinishTask (__builtin_setjmp) */
+    void *jmpbuf[8];           /* for PPCFinishTask (__builtin_setjmp) */
     os_sync *done;
 };
 
-static os_sync *g_lock;            /* lista de tareas y puertos con nombre */
+static os_sync *g_lock;            /* list of tasks and named ports */
 os_sync *pu_glock(void) { return g_lock; }
-static os_sync *g_ports_sync;      /* colas de todos los puertos */
+static os_sync *g_ports_sync;      /* queues of all ports */
 #define PS g_ports_sync
 static struct pu_task *g_tasks;
 static struct pu_port *g_ports;
@@ -87,7 +87,7 @@ int pu_init(void)
     return g_lock != NULL && g_ports_sync != NULL;
 }
 
-/* No se puede descargar la librería con tareas o puertos con nombre vivos */
+/* The library cannot be expunged while tasks or named ports are alive */
 int pu_busy(void)
 {
     return g_tasks != NULL || g_ports != NULL;
@@ -100,7 +100,7 @@ void pu_cleanup(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* etiquetas */
+/* tags */
 
 const struct pu_tagitem *pu_next_tag(const struct pu_tagitem **tp)
 {
@@ -133,7 +133,7 @@ u32 pu_get_tag(const struct pu_tagitem *tags, u32 tag, u32 def)
 }
 
 /* ------------------------------------------------------------------ */
-/* objetos ELF */
+/* ELF objects */
 
 void *pu_LoadObject(const char *name)
 {
@@ -148,15 +148,15 @@ void *pu_LoadObjectTagList(const struct pu_tagitem *tags)
     void *fh = (void *)(size_t)pu_get_tag(tags, PPCELFLOADTAG_FILE, 0);
 
     if (pu_find_tag(PPCELFLOADTAG_HOOK, tags))
-        os_debug("pup: PPCLoadObjectTagList: HOOK sin implementar\n");
+        os_debug("pup: PPCLoadObjectTagList: HOOK not implemented\n");
     if (addr)
-        return elf_load_mem(addr, len ? len : 0x7fffffff, name ? name : "memoria", pu_imports);
+        return elf_load_mem(addr, len ? len : 0x7fffffff, name ? name : "memory", pu_imports);
     if (fh) {
         u32 flen;
         u8 *buf = os_readfh(fh, &flen);
         struct elf_object *o;
         if (!buf) return NULL;
-        o = elf_load_mem(buf, flen, name ? name : "fichero", pu_imports);
+        o = elf_load_mem(buf, flen, name ? name : "file", pu_imports);
         os_freevec(buf);
         return o;
     }
@@ -170,12 +170,12 @@ void pu_UnLoadObject(void *obj)
 }
 
 /* ------------------------------------------------------------------ */
-/* memoria */
+/* memory */
 
-/* legolas.elf (Tornado3D) lee a veces una fila antes (y después) de sus
- * mapas de bits. En un Amiga clásico eso lee basura sin más; en OS4 la
- * página anterior puede no estar mapeada y la tarea revienta. Por eso los
- * bloques grandes llevan un margen delante y detrás. */
+/* legolas.elf (Tornado3D) sometimes reads one row before (and after) its
+ * bitmaps. On a classic Amiga that just reads garbage; on OS4 the
+ * previous page may be unmapped and the task crashes. So large blocks
+ * get a guard margin before and after. */
 #define BIG_BLOCK  8192
 #define BIG_PAD    32768
 
@@ -214,7 +214,7 @@ void pu_FreeMem(void *mem, u32 size)
     os_free((u8 *)mem - pad, size + 2 * pad);
 }
 
-/* AllocVec: cabecera de 8 bytes con la dirección real del bloque */
+/* AllocVec: 8-byte header with the real block address */
 void *pu_AllocVec(u32 size, u32 flags)
 {
     u32 pad, *p;
@@ -289,7 +289,7 @@ void pu_FreeVecPooled(void *pool, void *mem)
 }
 
 /* ------------------------------------------------------------------ */
-/* puertos y mensajes */
+/* ports and messages */
 
 static int is_port(struct pu_port *p) { return p && p->magic == MAGIC_PORT; }
 static int is_msg(struct pu_msg *m)   { return m && m->magic == MAGIC_MSG; }
@@ -335,12 +335,12 @@ int pu_DeletePort(void *port)
     if (!is_port(p)) return 0;
     os_sync_lock(g_lock);
     os_sync_lock(PS);
-    /* Como PowerUP/ppclibemu: solo falla si alguien lo tiene obtenido
-     * (PPCObtainPort); los mensajes que queden en la cola se sueltan. */
+    /* As in PowerUP/ppclibemu: it only fails if someone has it obtained
+     * (PPCObtainPort); messages left in the queue are released. */
     if (!is_port(p) || p->users) {
         os_sync_unlock(PS);
         os_sync_unlock(g_lock);
-        os_yield();          /* los programas lo repiten en un bucle */
+        os_yield();          /* programs repeat it in a loop */
         return 0;
     }
     if (p->name) {
@@ -351,7 +351,7 @@ int pu_DeletePort(void *port)
     p->magic = 0;
     while (p->head) { struct pu_msg *m = p->head; p->head = m->next; m->next = NULL; m->in = NULL; }
     p->tail = NULL;
-    os_sync_wake(PS);        /* quien esperase en él ve que ya no existe */
+    os_sync_wake(PS);        /* anyone waiting on it sees it no longer exists */
     os_sync_unlock(PS);
     os_sync_unlock(g_lock);
     if (p->name) os_freevec(p->name);
@@ -394,8 +394,8 @@ void *pu_CreateMessage(void *replyport, u32 length)
     return m;
 }
 
-/* Quita un mensaje de la cola en la que esté (se puede borrar un mensaje
- * que aún está en un puerto: msgtest de ppclibemu lo hace). */
+/* Removes a message from the queue it is in (a message that is still
+ * in a port can be deleted: ppclibemu's msgtest does it). */
 static void unqueue(struct pu_msg *m)
 {
     struct pu_port *p = m->in;
@@ -435,10 +435,10 @@ u32 pu_GetMessageAttr(void *msg, u32 tag)
     return 0;
 }
 
-/* Con PS cogido: no se toca el puerto después de soltarlo */
+/* With PS held: the port is not touched after releasing it */
 static int enqueue(struct pu_port *p, struct pu_msg *m)
 {
-    if (m->in) unqueue(m);          /* reenviado sin sacarlo antes */
+    if (m->in) unqueue(m);          /* forwarded without being removed first */
     os_sync_lock(PS);
     if (!is_port(p)) { os_sync_unlock(PS); return 0; }
     m->next = NULL;
@@ -502,7 +502,7 @@ void *pu_WaitPort(void *port)
     return m;
 }
 
-/* Para las listas de puertos (ppcportlist.c) */
+/* For the port lists (ppcportlist.c) */
 int pu_port_pending(void *port)
 {
     struct pu_port *p = port;
@@ -517,7 +517,7 @@ int pu_port_setlist(void *port, struct pu_portlist *pl)
 }
 
 /* ------------------------------------------------------------------ */
-/* tareas */
+/* tasks */
 
 typedef u32 (*pu_entry_t)(u32, u32, u32, u32, u32, u32, u32, u32);
 
@@ -538,7 +538,7 @@ static void task_unregister(struct pu_task *t)
     os_sync_unlock(g_lock);
 }
 
-/* Tarea PowerUP de la tarea del sistema actual (o NULL) */
+/* PowerUP task of the current system task (or NULL) */
 struct pu_task *pu_current(void)
 {
     struct pu_task *t;
@@ -569,12 +569,12 @@ static void task_body(struct pu_task *t)
         t->result = ((pu_entry_t)t->entry)(t->args[0], t->args[1], t->args[2], t->args[3],
                                            t->args[4], t->args[5], t->args[6], t->args[7]);
     }
-    os_debug("pup: tarea '%s' terminada (%lu)\n", t->name, (unsigned long)t->result);
+    os_debug("pup: task '%s' finished (%lu)\n", t->name, (unsigned long)t->result);
 }
 
 static void task_finish(struct pu_task *t)
 {
-    /* En PowerUP, el mensaje de arranque se contesta al terminar la tarea */
+    /* In PowerUP, the startup message is replied when the task ends */
     if (t->startup)
         pu_ReplyMessage(t->startup);
     os_sync_lock(t->done);
@@ -585,16 +585,17 @@ static void task_finish(struct pu_task *t)
 
 static void free_task(struct pu_task *t);
 
-/* Tarea asíncrona: al terminar se libera sola (como ppclibemu), salvo que
- * PPCDeleteTask la esté esperando, que entonces la libera él. ImageFX, por
- * ejemplo, lanza una tarea por filtro y nunca llama a PPCDeleteTask. */
+/* Asynchronous task: when it ends it frees itself (as in ppclibemu),
+ * unless PPCDeleteTask is waiting for it, in which case it frees it.
+ * ImageFX, for example, starts one task per filter and never calls
+ * PPCDeleteTask. */
 static void task_main(void *arg)
 {
     struct pu_task *t = arg;
     int del;
     task_body(t);
     task_finish(t);
-    if (t->sync) return;            /* la libera create_task */
+    if (t->sync) return;            /* freed by create_task */
     os_sync_lock(t->done);
     del = t->deleting;
     if (!del) t->autofree = 1;
@@ -619,10 +620,10 @@ static void free_task(struct pu_task *t)
     os_freevec(t);
 }
 
-/* Núcleo común de PPCCreateTask (68k y PPC).
- *   obj   = objeto ELF (o NULL si es un hilo del objeto actual)
- *   pc    = 0, o dirección de inicio de un hilo (solo desde PPC)
- * Con WAITFINISH devuelve el código de salida en *result y NULL. */
+/* Common core of PPCCreateTask (68k and PPC).
+ *   obj   = ELF object (or NULL for a thread of the current object)
+ *   pc    = 0, or start address of a thread (PPC side only)
+ * With WAITFINISH it returns the exit code in *result and NULL. */
 static struct pu_task *create_task(struct elf_object *o, void *pc,
                                    const struct pu_tagitem *tags, int *waited, u32 *result)
 {
@@ -652,12 +653,12 @@ static struct pu_task *create_task(struct elf_object *o, void *pc,
     for (i = 0; i < 8; i++)
         t->args[i] = pu_get_tag(tags, PPCTASKTAG_ARG1 + i, 0);
     t->stacksize = pu_get_tag(tags, PPCTASKTAG_STACKSIZE, 65536);
-    if (t->stacksize < 65536) t->stacksize = 65536;   /* el código nativo pide más pila */
+    if (t->stacksize < 65536) t->stacksize = 65536;   /* the native code needs more stack */
     t->priority = (s32)pu_get_tag(tags, PPCTASKTAG_PRIORITY, 0);
     t->breaksig = pu_get_tag(tags, PPCTASKTAG_BREAKSIGNAL, 0);
     t->extuser  = pu_get_tag(tags, PPCTASKTAG_EXTUSERDATA, 0);
-    /* Los programas pasan también etiquetas de DOS (ImageFX: NP_Output),
-     * que ppclibemu admite como alternativa a las de PowerUP. */
+    /* Programs also pass DOS tags (ImageFX: NP_Output),
+     * which ppclibemu accepts as an alternative to the PowerUP ones. */
     t->input  = (void *)(size_t)pu_get_tag(tags, PPCTASKTAG_INPUTHANDLE,
                                            pu_get_tag(tags, PU_NP_INPUT, 0));
     t->output = (void *)(size_t)pu_get_tag(tags, PPCTASKTAG_OUTPUTHANDLE,
@@ -677,7 +678,7 @@ static struct pu_task *create_task(struct elf_object *o, void *pc,
         t->startup = NULL;
     t->done = os_sync_new();
     if (!t->done) goto fail;
-    /* el puerto tiene que existir antes de volver: Tornado lo pide enseguida */
+    /* the port must exist before returning: Tornado asks for it right away */
     if (pu_get_tag(tags, PPCTASKTAG_MSGPORT, 0)) {
         t->port = pu_CreatePort(NULL);
         if (!t->port) goto fail;
@@ -687,7 +688,7 @@ static struct pu_task *create_task(struct elf_object *o, void *pc,
     task_register(t);
 
     if (pu_get_tag(tags, PPCTASKTAG_WAITFINISH, 0)) {
-        /* síncrona: en la tarea que llama, con pila propia */
+        /* synchronous: in the calling task, with its own stack */
         t->sync = 1;
         t->ostask = os_self();
         if (!os_run_sync(t->stacksize, task_main, t)) goto fail_reg;
@@ -716,7 +717,7 @@ fail:
     return NULL;
 }
 
-/* PPCCreateTask desde 68k: con WAITFINISH devuelve el código de salida */
+/* PPCCreateTask from 68k: with WAITFINISH it returns the exit code */
 void *pu_CreateTask(void *obj, const struct pu_tagitem *tags)
 {
     int waited;
@@ -725,7 +726,7 @@ void *pu_CreateTask(void *obj, const struct pu_tagitem *tags)
     return waited ? (void *)(size_t)res : t;
 }
 
-/* PPCCreateTask desde PPC: (objeto, pc, tags) */
+/* PPCCreateTask from PPC: (object, pc, tags) */
 void *pu_CreateTaskPPC(void *obj, void *pc, const struct pu_tagitem *tags)
 {
     int waited;
@@ -746,8 +747,8 @@ u32 pu_RunObject(void *obj, void *arg)
     return res;
 }
 
-/* Solo se libera una tarea ya terminada: si sigue viva, se le manda
- * Ctrl-C y se espera (PowerUP no puede matar tareas a la fuerza). */
+/* Only a finished task is freed: if it is still alive, it gets a
+ * Ctrl-C and we wait (PowerUP cannot kill tasks by force). */
 int pu_DeleteTask(void *task)
 {
     struct pu_task *t = task, *q;
@@ -756,7 +757,7 @@ int pu_DeleteTask(void *task)
         if (q == t) break;
     if (!q || t->magic != MAGIC_TASK || t->sync) {
         os_sync_unlock(g_lock);
-        return 0;                   /* ya terminó y se liberó sola */
+        return 0;                   /* already finished and freed itself */
     }
     os_sync_lock(t->done);
     if (t->autofree) {
@@ -823,7 +824,7 @@ static u32 task_attr(struct pu_task *t, u32 tag)
     }
     if (tag >= PPCTASKTAG_ARG1 && tag <= PPCTASKTAG_ARG8)
         return t->args[tag - PPCTASKTAG_ARG1];
-    os_debug("pup: atributo de tarea desconocido %08lx\n", (unsigned long)tag);
+    os_debug("pup: unknown task attribute %08lx\n", (unsigned long)tag);
     return 0;
 }
 
@@ -835,7 +836,7 @@ u32 pu_GetTaskAttrs(void *task, const struct pu_tagitem *tags)
     if (!t) return 0;
     if (t->tag == PPCTASKINFOTAG_ALLTASK) return (u32)(size_t)g_tasks;
     v = task_attr(tk, t->tag);
-    /* PPCTASKINFOTAG_VALUEPTR: guardar también el valor ahí */
+    /* PPCTASKINFOTAG_VALUEPTR: also store the value there */
     {
         const struct pu_tagitem *vp = pu_find_tag(PPCTASKINFOTAG_VALUEPTR, tags);
         if (vp && vp->data) *(u32 *)(size_t)vp->data = v;
@@ -857,7 +858,7 @@ static void set_task_attr(struct pu_task *t, u32 tag, u32 val)
         if (val) strncpy(t->name, (const char *)(size_t)val, sizeof(t->name) - 1);
         break;
     default:
-        os_debug("pup: SetTaskAttr: tag %08lx sin implementar\n", (unsigned long)tag);
+        os_debug("pup: SetTaskAttr: tag %08lx not implemented\n", (unsigned long)tag);
     }
 }
 
@@ -871,7 +872,7 @@ u32 pu_SetTaskAttrs(void *task, const struct pu_tagitem *tags)
     return 1;
 }
 
-/* Lado PPC: atributo de la tarea actual */
+/* PPC side: attribute of the current task */
 u32  pu_GetTaskAttr(u32 tag)          { return task_attr(pu_current(), tag); }
 void pu_SetTaskAttr(u32 tag, u32 val) { set_task_attr(pu_current(), tag, val); }
 
@@ -879,12 +880,12 @@ static u32 info_attr(u32 tag)
 {
     switch (tag) {
     case PPCINFOTAG_CPU:      return CPU_604e;
-    case PPCINFOTAG_CPUCOUNT: return 1;   /* PowerUP: tarjetas de 1 CPU */
+    case PPCINFOTAG_CPUCOUNT: return 1;   /* PowerUP: single-CPU cards */
     case PPCINFOTAG_CPUCLOCK: return os_cpu_mhz();
     case PPCINFOTAG_CPUREV:   return 0x0101;
     case PPCINFOTAG_CPUPLL:   return 0;
     }
-    os_debug("pup: PPCGetAttrs tag desconocido %08lx\n", (unsigned long)tag);
+    os_debug("pup: PPCGetAttrs unknown tag %08lx\n", (unsigned long)tag);
     return 0;
 }
 
@@ -899,12 +900,12 @@ u32 pu_SetAttrs(const struct pu_tagitem *tags)
 {
     const struct pu_tagitem *t;
     while ((t = pu_next_tag(&tags)) != NULL)
-        os_debug("pup: PPCSetAttrs tag %08lx ignorado\n", (unsigned long)t->tag);
+        os_debug("pup: PPCSetAttrs tag %08lx ignored\n", (unsigned long)t->tag);
     return 1;
 }
 
 /* ------------------------------------------------------------------ */
-/* señales (lado PPC) */
+/* signals (PPC side) */
 
 s32  pu_AllocSignal(s32 n)                 { return os_allocsignal(n); }
 void pu_FreeSignal(s32 n)                  { os_freesignal(n); }
@@ -913,7 +914,7 @@ u32  pu_Wait(u32 sigs)                     { return os_wait(sigs); }
 u32  pu_Signal(void *task, u32 sigs)       { pu_SignalTask(task, sigs); return 1; }
 
 /* ------------------------------------------------------------------ */
-/* varios */
+/* misc */
 
 void pu_CacheFlushAll(void)                 { os_cache_flush_all(); }
 void pu_CacheFlush(void *a, u32 l)          { os_cache_flush(a, l); }
@@ -921,14 +922,14 @@ void pu_CacheInvalid(void *a, u32 l)        { os_cache_invalid(a, l); }
 void pu_CacheClearE(void *a, u32 l, u32 c)  { (void)c; os_cache_flush(a, l); }
 void pu_CacheInvalidE(void *a, u32 l, u32 c){ (void)c; os_cache_invalid(a, l); }
 
-/* struct Caos de PowerUP:
- *  0 offset (LVO) o función, 4 M68kCacheMode, 8 M68kStart, 12 M68kLength,
+/* PowerUP struct Caos:
+ *  0 offset (LVO) or function, 4 M68kCacheMode, 8 M68kStart, 12 M68kLength,
  *  16 PPCCacheMode, 20 PPCStart, 24 PPCLength, 28 d0..d7, 60 a0..a6 */
 u32 pu_CallOS(void *caos)
 {
     u32 *c = caos;
     u32 r = os_call68k((s32)c[0], &c[7]);
-    c[7] = r;            /* d0 vuelve también en la estructura */
+    c[7] = r;            /* d0 is also returned in the structure */
     return r;
 }
 

@@ -1,11 +1,11 @@
 /*
- * imports.c - símbolos del kernel PowerUP que puede importar un objeto ELF
+ * imports.c - PowerUP kernel symbols an ELF object can import
  *
- * Lista sacada de ppclibemu (kernelsyms.c, todos los símbolos de la
- * ppc.library 46.19 salvo los _KERNEL_xxx).
+ * List taken from ppclibemu (kernelsyms.c, all ppc.library 46.19
+ * symbols except the _KERNEL_xxx ones).
  */
 #include "elfload.h"
-/* declaraciones mínimas: aquí solo hace falta la dirección */
+/* minimal declarations: only the address is needed here */
 #define F(n) extern char n[];
 
 F(pu_Add64) F(pu_Add64p) F(pu_AddHead) F(pu_AddHeadSync) F(pu_AddPortList) F(pu_AddTail)

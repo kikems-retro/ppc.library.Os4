@@ -1,13 +1,13 @@
 /*
- * test_legolas.c - prueba del núcleo con el legolas.elf real (qemu-ppc)
+ * test_legolas.c - core test with the real legolas.elf (qemu-ppc)
  *
- * 1. Carga y reubica legolas.elf con el cargador PowerUP.
- * 2. Llama a funciones matemáticas del módulo (comprueba .rodata/.data y
- *    las reubicaciones HA/LO).
- * 3. Llama a malloc/free del módulo (PPCCreatePool/AllocVecPooled/...).
- * 4. Reproduce el protocolo de Tornado3D: crea la tarea con las mismas
- *    etiquetas, manda un mensaje id=2 (se contesta y sigue) y uno id=3
- *    (termina), y espera el mensaje de arranque como hace Tornado al salir.
+ * 1. Loads and relocates legolas.elf with the PowerUP loader.
+ * 2. Calls math functions of the module (checks .rodata/.data and the
+ *    HA/LO relocations).
+ * 3. Calls the module's malloc/free (PPCCreatePool/AllocVecPooled/...).
+ * 4. Reproduces the Tornado3D protocol: creates the task with the same
+ *    tags, sends a message id=2 (replied, keeps going) and one id=3
+ *    (quits), and waits for the startup message as Tornado does on exit.
  */
 #include <stdio.h>
 #include <unistd.h>
@@ -17,7 +17,7 @@
 
 static int fails = 0;
 #define CHECK(c, ...) do { if (c) printf("  ok    " __VA_ARGS__); \
-    else { printf("  FALLO " __VA_ARGS__); fails++; } printf("\n"); } while (0)
+    else { printf("  FAIL  " __VA_ARGS__); fails++; } printf("\n"); } while (0)
 
 typedef double (*fd1)(double);
 typedef void *(*fmalloc)(u32);
@@ -31,15 +31,15 @@ int main(int argc, char **argv)
     u32 *startdata, *rdata;
     void *rport, *xport, *smsg, *rmsg;
 
-    printf("== carga de %s\n", file);
+    printf("== loading %s\n", file);
     pu_init(); pu_misc_init();
     o = pu_LoadObject(file);
     CHECK(o != NULL, "PPCLoadObject");
     if (!o) return 1;
-    CHECK(o->entry == o->text + 4, "entrada = .text+4 (Start), salta la palabra de traceback");
-    CHECK(elf_symbol(o, "Start") == o->entry, "símbolo Start coincide con la entrada");
+    CHECK(o->entry == o->text + 4, "entry = .text+4 (Start), skips the traceback word");
+    CHECK(elf_symbol(o, "Start") == o->entry, "symbol Start matches the entry");
 
-    printf("== matemáticas del módulo (reubicaciones de datos)\n");
+    printf("== module math (data relocations)\n");
     {
         fd1 f_floor = (fd1)elf_symbol(o, "floor");
         fd1 f_ceil  = (fd1)elf_symbol(o, "ceil");
@@ -60,11 +60,11 @@ int main(int argc, char **argv)
         if (f_cos)   { v = f_cos(0.5);     CHECK(fabs(v - 0.8775825619) < 1e-9, "cos(0.5) = %.10f", v); }
         if (f_tan)   { v = f_tan(0.5);     CHECK(fabs(v - 0.5463024898) < 1e-9, "tan(0.5) = %.10f", v); }
         if (f_atan)  { v = f_atan(1.0);    CHECK(fabs(v - 0.7853981634) < 1e-9, "atan(1) = %.10f", v); }
-        printf("  (funciones encontradas: floor %p ceil %p sqrt %p log %p exp %p sin %p cos %p tan %p atan %p)\n",
+        printf("  (functions found: floor %p ceil %p sqrt %p log %p exp %p sin %p cos %p tan %p atan %p)\n",
                (void*)f_floor,(void*)f_ceil,(void*)f_sqrt,(void*)f_log,(void*)f_exp,(void*)f_sin,(void*)f_cos,(void*)f_tan,(void*)f_atan);
     }
 
-    printf("== malloc/free del módulo (pools PowerUP)\n");
+    printf("== module malloc/free (PowerUP pools)\n");
     {
         fmalloc f_malloc = (fmalloc)elf_symbol(o, "malloc");
         ffree f_free = (ffree)elf_symbol(o, "free");
@@ -73,13 +73,13 @@ int main(int argc, char **argv)
         if (p) { memset(p, 0xaa, 1000); f_free(p); CHECK(1, "free"); }
     }
 
-    printf("== protocolo de Tornado3D\n");
-    /* como 0xa8a10.. en el ejecutable 68k */
+    printf("== Tornado3D protocol\n");
+    /* like 0xa8a10.. in the 68k executable */
     {
         struct pu_tagitem none[] = { { PU_TAG_DONE, 0 } };
-        rport = pu_CreatePort(none);         /* $6b60: respuestas */
+        rport = pu_CreatePort(none);         /* $6b60: replies */
         xport = pu_CreatePort(none);         /* $6b5c */
-        smsg  = pu_CreateMessage(rport, 4);  /* $6b64: arranque */
+        smsg  = pu_CreateMessage(rport, 4);  /* $6b64: startup */
         startdata = pu_AllocVec(4, 0);       /* $6b74 */
         *startdata = (u32)(size_t)xport;
         {
@@ -105,13 +105,13 @@ int main(int argc, char **argv)
         rdata = pu_AllocVec(0x14, 1);           /* $6b78 */
         memset(rdata, 0, 0x14);
 
-        /* mensaje que no es de render: legolas lo contesta y sigue */
+        /* non-render message: legolas replies and keeps going */
         pu_SendMessage(taskport, rmsg, rdata, 0x14, 2);
         pu_WaitPort(rport);
         m = pu_GetMessage(rport);
-        CHECK(m == rmsg, "mensaje id=2 contestado");
+        CHECK(m == rmsg, "message id=2 replied");
 
-        /* id=3: terminar (como 0xa8b78 al salir) */
+        /* id=3: quit (like 0xa8b78 on exit) */
         pu_SendMessage(taskport, rmsg, rdata, 0x14, 3);
         {
             int got_reply = 0, got_startup = 0;
@@ -122,11 +122,11 @@ int main(int argc, char **argv)
                     if (m == smsg) got_startup = 1;
                 }
             }
-            CHECK(got_reply, "mensaje id=3 contestado");
-            CHECK(got_startup, "mensaje de arranque devuelto al terminar la tarea");
+            CHECK(got_reply, "message id=3 replied");
+            CHECK(got_startup, "startup message returned when the task ends");
         }
-        /* La tarea terminada se libera sola (como ppclibemu): PPCDeleteTask
-         * puede llegar antes (la libera él) o después (devuelve FALSE). */
+        /* A finished task frees itself (as in ppclibemu): PPCDeleteTask
+         * may come first (it frees it) or later (returns FALSE). */
         pu_DeleteTask(task);
         pu_DeleteMessage(rmsg);
         pu_FreeVec(rdata);
@@ -136,11 +136,11 @@ int main(int argc, char **argv)
         {
             int i;
             for (i = 0; i < 100 && pu_busy(); i++) usleep(10000);
-            CHECK(!pu_busy(), "no quedan tareas ni puertos vivos");
+            CHECK(!pu_busy(), "no tasks or ports left alive");
         }
     }
     pu_UnLoadObject(o);
-    printf("== %s\n", fails ? "HAY FALLOS" : "todo bien");
+    printf("== %s\n", fails ? "THERE ARE FAILURES" : "all OK");
     (void)ret;
     return fails ? 1 : 0;
 }

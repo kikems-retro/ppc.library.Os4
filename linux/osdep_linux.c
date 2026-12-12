@@ -1,6 +1,6 @@
 /*
- * osdep_linux.c - capa de sistema para probar el núcleo en Linux PPC
- * (powerpc-linux-gnu + qemu-ppc). Solo para pruebas en el PC.
+ * osdep_linux.c - system layer to test the core on Linux PPC
+ * (powerpc-linux-gnu + qemu-ppc). For tests on the PC only.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,7 +26,7 @@ void os_freevec(void *mem) { free(mem); }
 
 void *os_alloc_exec(u32 size)
 {
-    /* bloque con su tamaño delante para poder liberarlo con munmap */
+    /* block with its size in front so it can be freed with munmap */
     u32 total = size + 16;
     u8 *p = mmap(NULL, total, PROT_READ | PROT_WRITE | PROT_EXEC,
                  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -40,7 +40,7 @@ void os_free_exec(void *mem)
     munmap(p, *(u32 *)p);
 }
 
-/* pools: una lista simple de bloques (suficiente para pruebas) */
+/* pools: a simple list of blocks (enough for tests) */
 struct lpool { u32 flags; };
 void *os_pool_create(u32 flags, u32 puddle, u32 thresh)
 {
@@ -105,8 +105,8 @@ int os_sync_wait_ms(os_sync *s, u32 ms)
 }
 
 
-/* ---------------- tareas y señales ----------------
- * Cada hilo tiene su "tarea" con 32 señales, como exec. */
+/* ---------------- tasks and signals ----------------
+ * Each thread has its own "task" with 32 signals, as in exec. */
 struct ltask {
     pthread_mutex_t m;
     pthread_cond_t c;
@@ -119,7 +119,7 @@ static struct ltask *new_ltask(void)
     struct ltask *t = calloc(1, sizeof(*t));
     pthread_mutex_init(&t->m, NULL);
     pthread_cond_init(&t->c, NULL);
-    t->alloc = 0xffff;          /* las 16 de abajo, del sistema */
+    t->alloc = 0xffff;          /* the lower 16 belong to the system */
     return t;
 }
 
@@ -136,7 +136,7 @@ static void *thr_main(void *a)
     free(a);
     self_task = t.t;
     t.fn(t.arg);
-    return NULL;   /* la ltask se queda (la tarea PowerUP puede mirarla aún) */
+    return NULL;   /* the ltask stays (the PowerUP task may still look at it) */
 }
 
 os_task os_thread_start(const struct os_thread_opts *o, void (*fn)(void *), void *arg)
@@ -218,7 +218,7 @@ s32 os_allocsignal(s32 n)
 void os_freesignal(s32 n) { if (n >= 0 && n < 32) ((struct ltask *)os_self())->alloc &= ~(1UL << n); }
 u32 os_sigalloc_mask(void) { return ((struct ltask *)os_self())->alloc; }
 
-/* ---------------- cachés ---------------- */
+/* ---------------- caches ---------------- */
 void os_cache_flush(void *addr, u32 len)
 {
     __builtin___clear_cache((char *)addr, (char *)addr + len);
@@ -227,25 +227,25 @@ void os_cache_flush_all(void) { }
 void os_cache_invalid(void *addr, u32 len) { (void)addr; (void)len; }
 
 /* ---------------- 68k ----------------
- * No hay 68k: se registra la llamada. La prueba puede poner un
- * "emulador" de mentira en os_fake68k. */
+ * There is no 68k: the call is logged. The test can install a fake
+ * "emulator" in os_fake68k. */
 u32 (*os_fake68k)(s32 lvo, void *func, u32 *regs);
 
 u32 os_call68k(s32 lvo, u32 *regs)
 {
     if (os_fake68k) return os_fake68k(lvo, NULL, regs);
-    os_debug("pup: PPCCallOS LVO %ld (d0=%lu a6=%08lx) - no hay 68k en Linux\n",
+    os_debug("pup: PPCCallOS LVO %ld (d0=%lu a6=%08lx) - no 68k on Linux\n",
              (long)lvo, (unsigned long)regs[0], (unsigned long)regs[14]);
     return 0;
 }
 u32 os_call68k_func(void *func, u32 *regs)
 {
     if (os_fake68k) return os_fake68k(0, func, regs);
-    os_debug("pup: PPCCallM68k %p - no hay 68k en Linux\n", func);
+    os_debug("pup: PPCCallM68k %p - no 68k on Linux\n", func);
     return 0;
 }
 
-/* Gancho nativo: h_Entry (offset 8) se llama como entry(hook, obj, msg) */
+/* Native hook: h_Entry (offset 8) is called as entry(hook, obj, msg) */
 u32 os_call_hook(void *hook, void *obj, void *msg)
 {
     u32 (*e)(void *, void *, void *) = *(u32 (**)(void *, void *, void *))((u8 *)hook + 8);

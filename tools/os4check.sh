@@ -1,7 +1,7 @@
 #!/bin/sh
-# Comprobación de tipos de los fuentes OS4 con un gcc PPC genérico:
-# se preprocesa con los includes del SDK y se mete el Self en cada
-# llamada IXxx->Func(...) (lo que hace el gcc de OS4 por su cuenta).
+# Type check of the OS4 sources with a generic PPC gcc:
+# preprocessed with the SDK includes, and Self is inserted in every
+# IXxx->Func(...) call (what the OS4 gcc does by itself).
 SDK=${SDK:-/path/to/AmigaOS4-SDK}
 I="-nostdinc -I$SDK/base/Include/include_h -I$SDK/newlib/newlib/include -isystem $(powerpc-linux-gnu-gcc -print-file-name=include)"
 for f in "$@"; do

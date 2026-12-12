@@ -1,16 +1,16 @@
 /*
- * elfload.c - cargador de objetos ELF PowerUP (relocatable, PPC 32 bits, BE)
+ * elfload.c - loader for PowerUP ELF objects (relocatable, 32-bit PPC, BE)
  *
- * Hace lo mismo que PPCLoadObject de ppc.library:
- *  - carga en un solo bloque ejecutable todas las secciones con SHF_ALLOC,
- *  - reserva los símbolos COMMON,
- *  - resuelve los símbolos indefinidos contra la tabla de "imports"
- *    (las funciones PPC de PowerUP que da esta librería), con una pequeña
- *    rampa de salto por función para los R_PPC_REL24 (bl a +-32 MB),
- *  - aplica las reubicaciones RELA,
- *  - calcula el punto de entrada: inicio de .text, saltando la "palabra de
- *    estado de traceback" de gcc si la hay (legolas.elf: 0x0000404c, así que
- *    la entrada es .text+4 = Start).
+ * Does the same as PPCLoadObject in ppc.library:
+ *  - loads all SHF_ALLOC sections in a single executable block,
+ *  - allocates the COMMON symbols,
+ *  - resolves undefined symbols against the "imports" table
+ *    (the PowerUP PPC functions this library provides), with a small
+ *    jump stub per function for R_PPC_REL24 (bl within +-32 MB),
+ *  - applies the RELA relocations,
+ *  - computes the entry point: start of .text, skipping gcc's "traceback
+ *    status word" if present (legolas.elf: 0x0000404c, so the entry is
+ *    .text+4 = Start).
  */
 #include <string.h>
 #include "elfload.h"
@@ -44,7 +44,7 @@ static u16 rd16(const u8 *p) { return (u16)((p[0]<<8)|p[1]); }
 static void wr32(u8 *p, u32 v) { p[0]=v>>24; p[1]=v>>16; p[2]=v>>8; p[3]=v; }
 static void wr16(u8 *p, u16 v) { p[0]=v>>8; p[1]=(u8)v; }
 
-/* Cabecera de sección (Elf32_Shdr) leída del fichero */
+/* Section header (Elf32_Shdr) read from the file */
 struct shdr {
     u32 name, type, flags, addr, offset, size, link, info, align, entsize;
 };
@@ -74,8 +74,8 @@ struct elf_object *elf_load(const char *filename, const struct elf_import *impor
     u8 *buf = os_readfile(filename, &len);
     struct elf_object *o;
     const char *base;
-    if (!buf) { os_debug("t3dppc: no se puede leer %s\n", filename); return NULL; }
-    /* PowerUP usa el nombre tal cual (PPCFindTask("PROGDIR:x.elf")) */
+    if (!buf) { os_debug("t3dppc: cannot read %s\n", filename); return NULL; }
+    /* PowerUP uses the name as given (PPCFindTask("PROGDIR:x.elf")) */
     (void)base;
     o = elf_load_mem(buf, len, filename, imports);
     os_freevec(buf);
@@ -90,16 +90,16 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
     u32 symtab = 0, nsyms = 0, symstr = 0, symentsize = 16;
     u32 total, dtotal, commonoff = 0, commonsize = 0, stuboff = 0, nimports = 0;
     u32 *secoff = NULL;
-    s32 *stubidx = NULL;          /* por import: índice de rampa o -1 */
+    s32 *stubidx = NULL;          /* per import: stub index or -1 */
     struct shdr sh, ss;
 
     if (flen < 52 || f[0] != 0x7f || f[1] != 'E' || f[2] != 'L' || f[3] != 'F'
         || f[4] != 1 /*32 bits*/ || f[5] != 2 /*BE*/) {
-        os_debug("t3dppc: %s no es un ELF de 32 bits big endian\n", name);
+        os_debug("t3dppc: %s is not a 32-bit big endian ELF\n", name);
         return NULL;
     }
     if (rd16(f+16) != 1 /*ET_REL*/ || rd16(f+18) != 20 /*EM_PPC*/) {
-        os_debug("t3dppc: %s no es un objeto PPC reubicable\n", name);
+        os_debug("t3dppc: %s is not a relocatable PPC object\n", name);
         return NULL;
     }
     shoff = rd32(f+32); shentsize = rd16(f+46); shnum = rd16(f+48);
@@ -116,7 +116,7 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
     if (!o->secbase || !secoff || !stubidx) goto fail;
     for (i = 0; i < nimports; i++) stubidx[i] = -1;
 
-    /* 1) tabla de símbolos */
+    /* 1) symbol table */
     for (i = 0; i < shnum; i++) {
         get_shdr(f, shoff, shentsize, i, &sh);
         if (sh.type == SHT_SYMTAB) {
@@ -126,10 +126,10 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
             symstr = ss.offset;
         }
     }
-    if (!symtab) { os_debug("t3dppc: %s sin tabla de símbolos\n", name); goto fail; }
+    if (!symtab) { os_debug("t3dppc: %s has no symbol table\n", name); goto fail; }
 
-    /* 2) colocar las secciones ALLOC: el código en un bloque ejecutable y
-     *    el resto (datos, bss, COMMON) en otro que no lo es */
+    /* 2) place the ALLOC sections: code in an executable block and
+     *    the rest (data, bss, COMMON) in a non-executable one */
     total = 0;
     dtotal = 0;
     for (i = 0; i < shnum; i++) {
@@ -145,7 +145,7 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
             dtotal += sh.size;
         }
     }
-    /* 3) símbolos COMMON (st_value = alineación) */
+    /* 3) COMMON symbols (st_value = alignment) */
     dtotal = align_up(dtotal, 16);
     commonoff = dtotal;
     for (j = 1; j < nsyms; j++) {
@@ -157,7 +157,7 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
     }
     dtotal += align_up(commonsize, 16);
     if (!dtotal) dtotal = 16;
-    /* 4) rampas para los imports que se llamen con bl */
+    /* 4) stubs for the imports called with bl */
     total = align_up(total, 16);
     stuboff = total;
     total += nimports * STUB_SIZE;
@@ -167,7 +167,7 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
     o->mem = os_alloc_exec(total);
     o->dmemsize = dtotal;
     o->dmem = os_allocvec(dtotal, OS_MEMF_PUBLIC);
-    if (!o->mem || !o->dmem) { os_debug("t3dppc: sin memoria (%lu+%lu bytes)\n",
+    if (!o->mem || !o->dmem) { os_debug("t3dppc: out of memory (%lu+%lu bytes)\n",
                                (unsigned long)total, (unsigned long)dtotal); goto fail; }
     memset(o->mem, 0, total);
     memset(o->dmem, 0, dtotal);
@@ -191,8 +191,8 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
         }
     }
 
-    /* 5) asignar direcciones a los COMMON: los guardamos en st_value de una
-     *    copia del fichero, para que elf_symbol los encuentre luego */
+    /* 5) assign addresses to the COMMON symbols: we keep them in st_value
+     *    of a copy of the file, so elf_symbol can find them later */
     o->file = os_allocvec(flen, 0);
     if (!o->file) goto fail;
     memcpy(o->file, f, flen);
@@ -203,20 +203,20 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
             u8 *s = o->file + symtab + j * symentsize;
             if (rd16(s+14) == SHN_COMMON) {
                 c = align_up(c, rd32(s+4) ? rd32(s+4) : 4);
-                wr32(s+4, (u32)(size_t)(o->common + c));   /* dirección absoluta */
+                wr32(s+4, (u32)(size_t)(o->common + c));   /* absolute address */
                 wr16(s+14, SHN_ABS);
                 c += rd32(s+8);
             }
         }
     }
 
-    /* 6) reubicaciones */
+    /* 6) relocations */
     for (i = 0; i < shnum; i++) {
         u32 tsec, n, k;
         get_shdr(f, shoff, shentsize, i, &sh);
         if (sh.type != SHT_RELA) continue;
         tsec = sh.info;
-        if (tsec >= shnum || !o->secbase[tsec]) continue;   /* sección no cargada */
+        if (tsec >= shnum || !o->secbase[tsec]) continue;   /* section not loaded */
         n = sh.size / (sh.entsize ? sh.entsize : 12);
         for (k = 0; k < n; k++) {
             const u8 *r = f + sh.offset + k * 12;
@@ -233,12 +233,12 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
                 const char *sn = (const char *)f + symstr + rd32(s);
                 imp = find_import(imports, sn);
                 if (imp < 0) {
-                    os_debug("t3dppc: %s: símbolo sin resolver: %s\n", name, sn);
+                    os_debug("t3dppc: %s: unresolved symbol: %s\n", name, sn);
                     goto fail;
                 }
                 S = (u32)(size_t)imports[imp].addr;
                 if (type == R_PPC_REL24) {
-                    /* usar una rampa dentro del bloque (siempre a alcance) */
+                    /* use a stub inside the block (always in range) */
                     if (stubidx[imp] < 0) {
                         u8 *st = o->mem + stuboff + imp * STUB_SIZE;
                         u32 a = S;
@@ -255,7 +255,7 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
             } else if (shndx < shnum) {
                 S = o->secbase[shndx] + rd32(s+4);
             } else {
-                os_debug("t3dppc: %s: índice de sección raro %u\n", name, shndx);
+                os_debug("t3dppc: %s: odd section index %u\n", name, shndx);
                 goto fail;
             }
             V = S + (u32)addend;
@@ -270,7 +270,7 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
             case R_PPC_REL24: {
                 s32 d = (s32)(V - P);
                 if (d < -0x2000000 || d >= 0x2000000 || (d & 3)) {
-                    os_debug("t3dppc: %s: salto fuera de alcance en %lx\n", name, (unsigned long)roff);
+                    os_debug("t3dppc: %s: branch out of range at %lx\n", name, (unsigned long)roff);
                     goto fail;
                 }
                 ins = rd32(loc);
@@ -283,17 +283,17 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
                 break; }
             case R_PPC_REL32: wr32(loc, V - P); break;
             default:
-                os_debug("t3dppc: %s: reubicación no soportada %lu\n", name, (unsigned long)type);
+                os_debug("t3dppc: %s: unsupported relocation %lu\n", name, (unsigned long)type);
                 goto fail;
             }
         }
     }
 
-    /* 7) punto de entrada */
-    if (!o->text) { os_debug("t3dppc: %s sin .text\n", name); goto fail; }
+    /* 7) entry point */
+    if (!o->text) { os_debug("t3dppc: %s has no .text\n", name); goto fail; }
     {
         u32 w0 = rd32(o->text);
-        if (w0 != 0 && (w0 >> 16) == 0)       /* palabra de traceback de gcc */
+        if (w0 != 0 && (w0 >> 16) == 0)       /* gcc traceback word */
             o->entry = o->text + 4;
         else
             o->entry = o->text;
@@ -303,7 +303,7 @@ struct elf_object *elf_load_mem(const u8 *f, u32 flen, const char *name,
     os_cache_flush(o->dmem, o->dmemsize);
     os_freevec(secoff);
     os_freevec(stubidx);
-    os_debug("t3dppc: %s cargado en %p (%lu bytes), entrada %p\n",
+    os_debug("t3dppc: %s loaded at %p (%lu bytes), entry %p\n",
              name, o->mem, (unsigned long)o->memsize, o->entry);
     return o;
 
@@ -345,7 +345,7 @@ void *elf_symbol(struct elf_object *o, const char *name)
     return NULL;
 }
 
-/* Recorre los símbolos con nombre del objeto (para PPCGetObjectAttrs) */
+/* Walks the named symbols of the object (for PPCGetObjectAttrs) */
 int elf_scan(struct elf_object *o,
              int (*cb)(void *ctx, const char *name, u32 addr, u32 size, u32 type, u32 bind),
              void *ctx)

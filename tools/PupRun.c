@@ -1,17 +1,17 @@
 /*
- * PupRun - lanza un objeto ELF PowerUP con la ppc.library (pruebas)
+ * PupRun - runs a PowerUP ELF object with ppc.library (tests)
  *
- *   PupRun [LIB=<ruta de ppc.library>] <objeto.elf> [argumentos...]
+ *   PupRun [LIB=<path to ppc.library>] <object.elf> [arguments...]
  *
- * Llama a la librería por su tabla 68k (PPCLoadObject, PPCCreateTask con
- * WAITFINISH), igual que lo haría un programa 68k, así que prueba también
- * las trampas. Hasta que esté el parche de LoadSeg (fase 3) es la forma de
- * arrancar los ELF desde el Shell.
+ * Calls the library through its 68k table (PPCLoadObject, PPCCreateTask
+ * with WAITFINISH), as a 68k program would, so it also tests the traps.
+ * Until the LoadSeg patch exists (phase 3) it is the way to start ELF
+ * objects from the Shell.
  *
- * Con LIB= se abre la librería por su ruta: queda cargada en memoria con el
- * nombre "ppc.library" mientras PupRun la tenga abierta, sin tocar LIBS:.
+ * With LIB= the library is opened by its path: it stays in memory with
+ * the name "ppc.library" while PupRun keeps it open, without touching LIBS:.
  *
- * Compilar en la X5000: gcc -O2 -o PupRun PupRun.c
+ * Build on the X5000: gcc -O2 -o PupRun PupRun.c
  */
 #include <exec/exec.h>
 #include <exec/emulation.h>
@@ -50,16 +50,16 @@ int main(int argc, char **argv)
 
     if (a < argc && !strncasecmp(argv[a], "LIB=", 4)) libpath = argv[a++] + 4;
     if (a >= argc) {
-        printf("Uso: PupRun [LIB=ruta/ppc.library] objeto.elf [argumentos]\n");
+        printf("Usage: PupRun [LIB=path/ppc.library] object.elf [arguments]\n");
         return RETURN_WARN;
     }
     ppc = IExec->OpenLibrary(libpath, 46);
-    if (!ppc) { printf("PupRun: no se puede abrir %s\n", libpath); return RETURN_FAIL; }
+    if (!ppc) { printf("PupRun: cannot open %s\n", libpath); return RETURN_FAIL; }
     printf("PupRun: %s %ld.%ld\n", ppc->lib_Node.ln_Name, (long)ppc->lib_Version, (long)ppc->lib_Revision);
 
     obj = lvo(ppc, -30, (uint32)argv[a], 0);            /* PPCLoadObject */
     if (!obj) {
-        printf("PupRun: no se puede cargar %s\n", argv[a]);
+        printf("PupRun: cannot load %s\n", argv[a]);
         IExec->CloseLibrary(ppc);
         return RETURN_FAIL;
     }
@@ -76,7 +76,7 @@ int main(int argc, char **argv)
     tags[8] = PPCTASKTAG_BREAKSIGNAL; tags[9] = SIGBREAKF_CTRL_C;
     tags[10] = TAG_END;
     res = lvo(ppc, -84, obj, (uint32)tags);              /* PPCCreateTask */
-    printf("PupRun: %s devuelve %lu\n", argv[a], (unsigned long)res);
+    printf("PupRun: %s returns %lu\n", argv[a], (unsigned long)res);
     lvo(ppc, -36, obj, 0);                               /* PPCUnLoadObject */
     IExec->CloseLibrary(ppc);
     return res > 255 ? RETURN_FAIL : (int)res;

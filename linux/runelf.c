@@ -1,11 +1,11 @@
 /*
- * runelf.c - ejecuta un objeto ELF PowerUP en Linux (qemu-ppc) con la
- * ppc.library del núcleo: carga, PPCRunObject y código de salida.
+ * runelf.c - runs a PowerUP ELF object on Linux (qemu-ppc) with the
+ * core ppc.library: load, PPCRunObject and exit code.
  *
- * La página 0 se mapea con un SysBase de mentira en la dirección 4, porque
- * el arranque de vbcc lo lee de ahí (en OS4 se puede leer). Hay que
- * lanzar qemu con -B para que deje mapear la dirección 0:
- *   qemu-ppc -B 0x100000000 ./runelf objeto.elf [argumentos]
+ * Page 0 is mapped with a fake SysBase at address 4, because the vbcc
+ * startup code reads it from there (on OS4 it can be read). qemu must be
+ * started with -B so that address 0 can be mapped:
+ *   qemu-ppc -B 0x100000000 ./runelf object.elf [arguments]
  */
 #include <stdio.h>
 #include <string.h>
@@ -20,14 +20,14 @@ int main(int argc, char **argv)
     char args[256] = "";
     int i;
 
-    if (argc < 2) { fprintf(stderr, "uso: runelf objeto.elf [args]\n"); return 20; }
+    if (argc < 2) { fprintf(stderr, "usage: runelf object.elf [args]\n"); return 20; }
     o = pu_LoadObject(argv[1]);
-    if (!o) { fprintf(stderr, "runelf: no se puede cargar %s\n", argv[1]); return 20; }
+    if (!o) { fprintf(stderr, "runelf: cannot load %s\n", argv[1]); return 20; }
     for (i = 2; i < argc; i++) { strcat(args, argv[i]); strcat(args, i + 1 < argc ? " " : ""); }
     strcat(args, "\n");
     r = pu_RunObject(o, argc > 2 ? args : NULL);
     fflush(stdout);
-    fprintf(stderr, "runelf: %s devuelve %lu\n", argv[1], (unsigned long)r);
+    fprintf(stderr, "runelf: %s returns %lu\n", argv[1], (unsigned long)r);
     pu_UnLoadObject(o);
     return (int)r;
 }

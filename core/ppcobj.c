@@ -1,5 +1,5 @@
 /*
- * ppcobj.c - PPCGetObjectAttrs: información de símbolos de un objeto ELF
+ * ppcobj.c - PPCGetObjectAttrs: symbol information of an ELF object
  */
 #include <string.h>
 #include "ppcapi.h"
@@ -17,7 +17,7 @@ struct scan_ctx {
     void *hook;
     void *obj;
     int byname;
-    u32 best;          /* búsqueda por dirección: el símbolo más cercano */
+    u32 best;          /* lookup by address: the nearest symbol */
 };
 
 static void fill(struct PPCObjectInfo *in, const char *name, u32 addr, u32 size, u32 type, u32 bind)
@@ -53,7 +53,7 @@ static int cb_addr(void *v, const char *name, u32 addr, u32 size, u32 type, u32 
     if (addr > want) return 0;
     if (size ? want < addr + size : want == addr) {
         fill(c->info, name, addr, size, type, bind);
-        c->byname = 2;      /* encontrado */
+        c->byname = 2;      /* found */
         return 1;
     }
     return 0;
@@ -79,7 +79,7 @@ u32 pu_GetObjectAttrs(void *obj, void *infop, const struct pu_tagitem *tags)
         return 1;
     }
     if (pu_find_tag(PPCELFINFOTAG_RELOC, tags))
-        os_debug("pup: PPCGetObjectAttrs: RELOC sin implementar\n");
+        os_debug("pup: PPCGetObjectAttrs: RELOC not implemented\n");
     if (info->Name)
         return (u32)elf_scan(o, cb_name, &c);
     c.best = info->Address;

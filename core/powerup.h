@@ -1,9 +1,9 @@
 /*
- * powerup.h - constantes de la API PowerUP (ppc.library) que usa Tornado3D
+ * powerup.h - PowerUP API (ppc.library) constants used by Tornado3D
  *
- * Valores tomados de los includes PowerUP (ppclib/tasks.h, message.h, ppc.h
- * del SDK de MorphOS) y comprobados contra las llamadas reales del
- * ejecutable 68k de Tornado3D y de legolas.elf.
+ * Values taken from the PowerUP includes (ppclib/tasks.h, message.h, ppc.h
+ * from the MorphOS SDK) and checked against the real calls of the
+ * Tornado3D 68k executable and legolas.elf.
  */
 #ifndef PUP_POWERUP_H
 #define PUP_POWERUP_H
@@ -25,9 +25,9 @@
 #define PPCINFOTAG_REMTASKHOOK (PPCINFOTAG_DUMMY + 0x7)
 #define PPCINFOTAG_CPUPLL     (PPCINFOTAG_DUMMY + 0x8)
 
-/* Tipos de CPU de PowerUP. Tornado elige legolas603.elf para 3,5,6 y
- * legolas.elf para el resto; legolas603.elf no existe en la instalación,
- * así que devolvemos 604e. */
+/* PowerUP CPU types. Tornado picks legolas603.elf for 3,5,6 and
+ * legolas.elf for the rest; legolas603.elf does not exist in the
+ * installation, so we return 604e. */
 #define CPU_603   3
 #define CPU_604   4
 #define CPU_602   5
@@ -60,13 +60,13 @@
 #define PPCTASKTAG_EXTUSERDATA       (PPCTASKTAG_DUMMY + 0x1b)
 #define PPCTASKTAG_WAITFINISH        (PPCTASKTAG_DUMMY + 0x31)
 
-/* Etiquetas de DOS que también se aceptan en PPCCreateTask (dos/dostags.h) */
+/* DOS tags also accepted by PPCCreateTask (dos/dostags.h) */
 #define PU_NP_DUMMY   (PU_TAG_USER + 1000)
 #define PU_NP_INPUT   (PU_NP_DUMMY + 4)
 #define PU_NP_OUTPUT  (PU_NP_DUMMY + 5)
 #define PU_NP_ERROR   (PU_NP_DUMMY + 8)
 
-/* PPCGetTaskAttrs (desde 68k) */
+/* PPCGetTaskAttrs (from 68k) */
 #define PPCTASKINFOTAG_DUMMY         (PU_TAG_USER + 0x21000)
 #define PPCTASKINFOTAG_NAME          (PPCTASKINFOTAG_DUMMY + 0x01)
 #define PPCTASKINFOTAG_PRIORITY      (PPCTASKINFOTAG_DUMMY + 0x02)
@@ -95,11 +95,11 @@
 #define PPCTASKINFOTAG_VALUEPTR      (PPCTASKINFOTAG_DUMMY + 0x32)
 #define PPCTASKINFOTAG_WAITFINISHTASK (PPCTASKTAG_DUMMY + 0x33)
 
-/* Estados de tarea (PPCTASKINFOTAG_STATE) */
+/* Task states (PPCTASKINFOTAG_STATE) */
 #define PPCTASKSTATE_RUNNING   1
 #define PPCTASKSTATE_FINISHED  9
 
-/* Puertos */
+/* Ports */
 #define PPCPORTTAG_DUMMY      (PU_TAG_USER + 0x24000)
 #define PPCPORTTAG_NAME       (PPCPORTTAG_DUMMY + 0)
 #define PPCPORTTAG_ERROR      (PPCPORTTAG_DUMMY + 1)
@@ -109,7 +109,7 @@
 #define PPCPORTERROR_PORTEXISTS 3
 #define PPCPORTERROR_NOTFOUND 4
 
-/* Carga de objetos */
+/* Object loading */
 #define PPCELFLOADTAG_DUMMY       (PU_TAG_USER + 0x23300)
 #define PPCELFLOADTAG_ELFNAME     (PPCELFLOADTAG_DUMMY + 0x0)
 #define PPCELFLOADTAG_ELFADDRESS  (PPCELFLOADTAG_DUMMY + 0x1)
@@ -133,10 +133,10 @@
 #define PPCMSGTAG_MSGID       (PPCMSGTAG_DUMMY + 0x2)   /* legolas: 0x80025002 */
 #define PPCMSGTAG_MSGTYPE     (PPCMSGTAG_DUMMY + 0x3)
 
-/* Protocolo de Tornado3D con legolas.elf (Start, en .text+4):
- *   id 1 = renderizar: data -> {scene*, b0, b1, b2, b3} (5 longs)
- *   id 3 = terminar
- *   otro = se contesta y se ignora
+/* Tornado3D protocol with legolas.elf (Start, at .text+4):
+ *   id 1 = render: data -> {scene*, b0, b1, b2, b3} (5 longs)
+ *   id 3 = quit
+ *   other = replied and ignored
  */
 
 #endif

@@ -1,4 +1,4 @@
-/* minilibc.c - lo poco de la libc que usa el núcleo (la librería no enlaza libc) */
+/* minilibc.c - the few libc functions the core uses (the library does not link libc) */
 #include <stddef.h>
 
 void *memset(void *d, int c, size_t n) { unsigned char *p = d; while (n--) *p++ = (unsigned char)c; return d; }

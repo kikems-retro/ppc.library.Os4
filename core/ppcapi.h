@@ -1,9 +1,9 @@
 /*
- * ppcapi.h - API PowerUP (ppc.library)
+ * ppcapi.h - PowerUP API (ppc.library)
  *
- * Las funciones pu_* son el núcleo. La envoltura de cada sistema las expone:
- *  - al código 68k (tabla de saltos de la librería, registros d0..a6),
- *  - al código PPC cargado (tabla de imports del cargador ELF, imports.c).
+ * The pu_* functions are the core. Each system wrapper exposes them:
+ *  - to 68k code (the library jump table, registers d0..a6),
+ *  - to loaded PPC code (the ELF loader imports table, imports.c).
  */
 #ifndef PUP_PPCAPI_H
 #define PUP_PPCAPI_H
@@ -26,18 +26,18 @@ int  pu_busy(void);
 int  pu_misc_init(void);
 void pu_misc_cleanup(void);
 
-/* etiquetas */
+/* tags */
 const struct pu_tagitem *pu_next_tag(const struct pu_tagitem **tp);
 const struct pu_tagitem *pu_find_tag(u32 tag, const struct pu_tagitem *tags);
 u32   pu_get_tag(const struct pu_tagitem *tags, u32 tag, u32 def);
 
-/* objetos */
+/* objects */
 void *pu_LoadObject(const char *name);
 void *pu_LoadObjectTagList(const struct pu_tagitem *tags);
 void  pu_UnLoadObject(void *obj);
 u32   pu_GetObjectAttrs(void *obj, void *info, const struct pu_tagitem *tags);
 
-/* memoria */
+/* memory */
 void *pu_AllocMem(u32 size, u32 flags);
 void  pu_FreeMem(void *mem, u32 size);
 void *pu_AllocVec(u32 size, u32 flags);
@@ -49,7 +49,7 @@ void  pu_FreePooled(void *pool, void *mem, u32 size);
 void *pu_AllocVecPooled(void *pool, u32 size);
 void  pu_FreeVecPooled(void *pool, void *mem);
 
-/* puertos y mensajes */
+/* ports and messages */
 void *pu_CreatePort(const struct pu_tagitem *tags);
 int   pu_DeletePort(void *port);
 void *pu_ObtainPort(const struct pu_tagitem *tags);
@@ -65,7 +65,7 @@ int   pu_port_pending(void *port);
 int   pu_port_setlist(void *port, struct pu_portlist *pl);
 void  pu_portlist_notify(struct pu_portlist *pl);
 
-/* listas de puertos */
+/* port lists */
 void *pu_CreatePortList(void **ports, u32 extsigs);
 void  pu_DeletePortList(void *pl);
 s32   pu_AddPortList(void *pl, void *port);
@@ -76,7 +76,7 @@ os_sync *pu_glock(void);
 u32   pu_GetPortListAttr(void *pl, u32 attr);
 void  pu_SetPortListAttr(void *pl, u32 attr, u32 val);
 
-/* tareas */
+/* tasks */
 struct pu_task *pu_current(void);
 void *pu_CreateTask(void *obj, const struct pu_tagitem *tags);
 void *pu_CreateTaskPPC(void *obj, void *pc, const struct pu_tagitem *tags);
@@ -94,14 +94,14 @@ u32   pu_GetAttrs(const struct pu_tagitem *tags);
 u32   pu_GetAttr(u32 tag);
 u32   pu_SetAttrs(const struct pu_tagitem *tags);
 
-/* señales */
+/* signals */
 s32   pu_AllocSignal(s32 n);
 void  pu_FreeSignal(s32 n);
 u32   pu_SetSignal(u32 newsigs, u32 mask);
 u32   pu_Wait(u32 sigs);
 u32   pu_Signal(void *task, u32 sigs);
 
-/* cachés, 68k, E/S, acceso a memoria */
+/* caches, 68k, I/O, memory access */
 void  pu_CacheFlushAll(void);
 void  pu_CacheFlush(void *a, u32 l);
 void  pu_CacheInvalid(void *a, u32 l);
@@ -126,11 +126,11 @@ void  pu_WriteLongFlush(u32 *a, u32 v);
 u32   pu_Version(void);
 u32   pu_Revision(void);
 
-/* formato */
+/* formatting */
 void *pu_RawDoFmt(const char *fmt, void *data, void (*proc)(u32, void *), void *pdata);
 int   pu_vsprintf(char *buf, const char *fmt, va_list ap);
 
-/* Tabla de imports para el cargador ELF (imports.c) */
+/* Imports table for the ELF loader (imports.c) */
 extern const struct elf_import pu_imports[];
 
 #endif

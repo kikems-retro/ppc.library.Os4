@@ -1,4 +1,4 @@
-# Prueba del núcleo en Linux PPC con qemu:
+# Core test on Linux PPC with qemu:
 #   apt install gcc-powerpc-linux-gnu qemu-user
 #   make -f Makefile.linux test
 CC = powerpc-linux-gnu-gcc
@@ -14,7 +14,7 @@ test_legolas: linux/test_legolas.c $(CORE)
 runelf: linux/runelf.c linux/fake68k.c $(CORE)
 	$(CC) $(CFLAGS) -o $@ linux/runelf.c linux/fake68k.c $(CORE) -lpthread -lm
 
-# Parte "68k" de las pruebas de ppclibemu compilada como C nativo
+# "68k" side of the ppclibemu tests, built as native C
 PAIRS = msgtest portlists
 pairs: $(PAIRS:%=pair_%)
 pair_%: $(TESTS)/%.c linux/fake68k.c $(CORE)

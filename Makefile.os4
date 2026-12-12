@@ -1,15 +1,15 @@
-# ppc.library (PowerUP) nativa para AmigaOS 4
+# Native PowerUP ppc.library for AmigaOS 4
 #
-# En la X5000, con el gcc del SDK:
+# On the X5000, with the SDK gcc:
 #   Execute SDK:S/sdk-startup
 #   Stack 4000000
 #   make -f Makefile.os4
-# Cruzado (adtools o walkero/amigagccondocker): igual, con ppc-amigaos-gcc.
+# Cross (adtools or walkero/amigagccondocker): same, with ppc-amigaos-gcc.
 #
-# Para la versión de Tornado3D (nombre propio, no pisa la ppc.library):
+# For the Tornado3D build (own name, does not replace ppc.library):
 #   make -f Makefile.os4 LIBNAME=Tornado3Dppc.library
 #
-# Pruebas con otra ppc.library ya cargada en memoria (queda por delante):
+# Testing with another ppc.library already loaded in memory (this one goes first):
 #   make -f Makefile.os4 EXTRA=-DLIBPRI=1
 
 CC      = gcc

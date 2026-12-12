@@ -1,7 +1,7 @@
 /*
- * fake68k.c - "68k" de mentira para las pruebas en Linux: SysBase en la
- * dirección 4 y las pocas llamadas de exec que usan los arranques de vbcc
- * y las pruebas de ppclibemu (OpenLibrary, CloseLibrary, Signal...).
+ * fake68k.c - fake "68k" for the Linux tests: SysBase at address 4 and
+ * the few exec calls used by the vbcc startup code and the ppclibemu
+ * tests (OpenLibrary, CloseLibrary, Signal...).
  */
 #include <stdio.h>
 #include <sys/mman.h>
@@ -38,7 +38,7 @@ __attribute__((constructor)) static void fake68k_init(void)
     u8 *zp = mmap((void *)0, 4096, PROT_READ | PROT_WRITE,
                   MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (zp == (void *)0) *(u32 *)4 = 0x00000800;
-    else fprintf(stderr, "fake68k: no se pudo mapear la página 0 (usa qemu-ppc -B 0x100000000)\n");
+    else fprintf(stderr, "fake68k: could not map page 0 (use qemu-ppc -B 0x100000000)\n");
     setvbuf(stdout, NULL, _IONBF, 0);
     os_fake68k = fake68k;
     pu_init();

@@ -1,14 +1,14 @@
 /*
- * lib_os4.c - ppc.library (PowerUP) nativa para AmigaOS 4
+ * lib_os4.c - native PowerUP ppc.library for AmigaOS 4
  *
- * Librería nativa (PPC) con tabla de saltos 68k (CLT_Vector68K): los
- * programas 68k la abren como la ppc.library de PowerUP y la llaman con
- * jsr LVO(a6); cada entrada es una trampa (EmuTrap) que pasa a PPC nativo
- * con los registros 68k en un array. La tabla sale de ppc_lib.fd
+ * Native (PPC) library with a 68k jump table (CLT_Vector68K): 68k
+ * programs open it as the PowerUP ppc.library and call it with
+ * jsr LVO(a6); each entry is a trap (EmuTrap) that switches to native PPC
+ * with the 68k registers in an array. The table comes from ppc_lib.fd
  * (tools/genvec.py -> vec68k.h).
  *
- * El código PPC de los objetos ELF corre directamente en el procesador del
- * sistema: no hay emulación de por medio.
+ * The PPC code of the ELF objects runs directly on the system CPU:
+ * there is no emulation in between.
  */
 #include <exec/exec.h>
 #include <exec/emulation.h>
@@ -24,8 +24,8 @@
 #ifndef LIBNAME
 #define LIBNAME "ppc.library"
 #endif
-/* Prioridad en la lista de librerías: para pruebas, con -DLIBPRI=1 queda
- * por delante de otra ppc.library ya cargada con el mismo nombre */
+/* Priority in the library list: for tests, with -DLIBPRI=1 it goes
+ * ahead of another ppc.library already loaded with the same name */
 #ifndef LIBPRI
 #define LIBPRI 0
 #endif
@@ -45,11 +45,11 @@ struct PupBase {
     BPTR seglist;
 };
 
-/* No se puede ejecutar como programa */
+/* Cannot be run as a program */
 int32 _start(void) { return RETURN_FAIL; }
 
 /* ------------------------------------------------------------------ */
-/* interfaz "__library" (gestor) */
+/* "__library" interface (manager) */
 
 static uint32 mgr_Obtain(struct LibraryManagerInterface *Self) { return ++Self->Data.RefCount; }
 static uint32 mgr_Release(struct LibraryManagerInterface *Self) { return --Self->Data.RefCount; }
@@ -120,7 +120,7 @@ static const struct TagItem mgr_tags[] = {
 static const uint32 lib_interfaces[] = { (uint32)mgr_tags, 0 };
 
 /* ------------------------------------------------------------------ */
-/* tabla 68k */
+/* 68k table */
 
 #define R(n) regs[(n)]
 #define D0 R(0)
@@ -145,7 +145,7 @@ static uint32 s68_Reserved(uint32 *regs) { (void)regs; return 0; }
 
 static void unimpl(const char *name, int lvo)
 {
-    IExec->DebugPrintF(LIBNAME ": %s (LVO %ld) no implementado\n", name, (long)lvo);
+    IExec->DebugPrintF(LIBNAME ": %s (LVO %ld) not implemented\n", name, (long)lvo);
 }
 
 #define TRAP(fn) static struct EmuTrap t_##fn = { TRAPINST, TRAPTYPE, (uint32 (*)(uint32 *))s68_##fn }
@@ -154,7 +154,7 @@ TRAP(Open); TRAP(Close); TRAP(Expunge); TRAP(Reserved);
 #include "vec68k.h"
 
 /* ------------------------------------------------------------------ */
-/* inicialización */
+/* initialisation */
 
 static struct Library *lib_init(struct Library *lib, BPTR seglist, struct Interface *exec)
 {
@@ -177,7 +177,7 @@ static struct Library *lib_init(struct Library *lib, BPTR seglist, struct Interf
     IUtility = UtilityBase ? (struct UtilityIFace *)IExec->GetInterface(UtilityBase, "main", 1, NULL) : NULL;
     if (!IUtility) goto fail;
     {
-        /* timer.device ya está abierto por el sistema: basta su interfaz */
+        /* timer.device is already open by the system: its interface is enough */
         struct Library *tb;
         IExec->Forbid();
         tb = (struct Library *)IExec->FindName(&((struct ExecBase *)IExec->Data.LibBase)->DeviceList, "timer.device");

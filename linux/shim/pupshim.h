@@ -1,5 +1,5 @@
-/* pupshim.h - para compilar la parte "68k" de las pruebas de ppclibemu como
- * C nativo contra el núcleo (las llamadas PPCxxx van directas a pu_xxx). */
+/* pupshim.h - to build the "68k" side of the ppclibemu tests as
+ * native C against the core (PPCxxx calls go straight to pu_xxx). */
 #ifndef PUPSHIM_H
 #define PUPSHIM_H
 #include <stdio.h>
