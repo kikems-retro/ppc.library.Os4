@@ -1,0 +1,8 @@
+*.o
+ppc.library
+pu2.library
+Tornado3Dppc.library
+PupRun
+test_legolas
+runelf
+pair_*

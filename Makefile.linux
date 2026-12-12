@@ -1,0 +1,28 @@
+# Prueba del núcleo en Linux PPC con qemu:
+#   apt install gcc-powerpc-linux-gnu qemu-user
+#   make -f Makefile.linux test
+CC = powerpc-linux-gnu-gcc
+CFLAGS = -O1 -Wall -static -fno-strict-aliasing
+CORE = core/elfload.c core/ppcapi.c core/ppcmisc.c core/ppcobj.c core/imports.c linux/osdep_linux.c
+TESTS = ../../ext/ppclibemu/tests
+
+all: test_legolas runelf pairs
+
+test_legolas: linux/test_legolas.c $(CORE)
+	$(CC) $(CFLAGS) -o $@ linux/test_legolas.c $(CORE) -lpthread -lm
+
+runelf: linux/runelf.c linux/fake68k.c $(CORE)
+	$(CC) $(CFLAGS) -o $@ linux/runelf.c linux/fake68k.c $(CORE) -lpthread -lm
+
+# Parte "68k" de las pruebas de ppclibemu compilada como C nativo
+PAIRS = msgtest portlists
+pairs: $(PAIRS:%=pair_%)
+pair_%: $(TESTS)/%.c linux/fake68k.c $(CORE)
+	$(CC) $(CFLAGS) -w -Ilinux/shim -I../../ext/ppc-dev-4631/include -o $@ $< linux/fake68k.c $(CORE) -lpthread -lm
+
+test: all
+	qemu-ppc ./test_legolas ../legolas.elf
+	qemu-ppc -B 0x100000000 ./runelf $(TESTS)/hello_world.elf
+
+clean:
+	rm -f test_legolas runelf

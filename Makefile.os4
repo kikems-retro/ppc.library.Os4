@@ -1,0 +1,36 @@
+# ppc.library (PowerUP) nativa para AmigaOS 4
+#
+# En la X5000, con el gcc del SDK:
+#   Execute SDK:S/sdk-startup
+#   Stack 4000000
+#   make -f Makefile.os4
+# Cruzado (adtools o walkero/amigagccondocker): igual, con ppc-amigaos-gcc.
+#
+# Para la versión de Tornado3D (nombre propio, no pisa la ppc.library):
+#   make -f Makefile.os4 LIBNAME=Tornado3Dppc.library
+#
+# Pruebas con otra ppc.library ya cargada en memoria (queda por delante):
+#   make -f Makefile.os4 EXTRA=-DLIBPRI=1
+
+CC      = gcc
+STRIP   = strip
+LIBNAME = ppc.library
+CFLAGS  = -O2 -Wall -mcpu=powerpc -mstrict-align -fno-builtin -msdata=none -G0 \
+          -DLIBNAME=\"$(LIBNAME)\" $(EXTRA)
+LDFLAGS = -nostartfiles -nostdlib -msdata=none
+
+OBJS = os4/lib_os4.o os4/osdep_os4.o os4/minilibc.o \
+       core/elfload.o core/ppcapi.o core/ppcmisc.o core/ppcobj.o core/imports.o
+
+$(LIBNAME): $(OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) -lgcc
+	$(STRIP) -R.comment $@
+
+os4/lib_os4.o: os4/lib_os4.c os4/vec68k.h core/ppcapi.h core/powerup.h core/osdep.h
+	$(CC) $(CFLAGS) -c -o $@ os4/lib_os4.c
+
+%.o: %.c core/ppcapi.h core/powerup.h core/osdep.h core/elfload.h
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+clean:
+	rm -f $(OBJS) $(LIBNAME)
