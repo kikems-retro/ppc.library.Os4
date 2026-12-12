@@ -31,7 +31,7 @@
 #endif
 #define LIBVERSION  PUP_VERSION
 #define LIBREVISION PUP_REVISION
-#define LIBVSTRING  LIBNAME " 47.2 (12.12.2026) Kikems ppc.library 2026 v0.1, native PowerUP for AmigaOS 4"
+#define LIBVSTRING  LIBNAME " 47.2 (12.12.2026) Kikems ppc.library 2026, native PowerUP for AmigaOS 4"
 
 struct ExecIFace    *IExec;
 struct DOSIFace     *IDOS;

@@ -15,7 +15,7 @@ between 68k and PPC, object attributes) is implemented on top of AmigaOS 4.
 
 Binary releases: OS4Depot and Aminet (`PowerUP_OS4.lha`).
 
-## Status (version 0.1, library 47.2)
+## Status (version 47.2)
 
 Tested on an AmigaOne X5000 (AmigaOS 4.1 Final Edition) with:
 
